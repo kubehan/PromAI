@@ -434,6 +434,11 @@ func (t *PushReportTool) pushFeishuCustom(projectName, webhookURL, content strin
 	if webhook == "" {
 		return &agent.AgentToolResult{Content: []ai.ContentBlock{ai.NewTextContentBlock("未配置飞书 webhook，请提供 webhook_url 参数或在系统配置中设置")}}, nil
 	}
+	if webhookURL == "" && cfg.VerifySign && cfg.Secret != "" {
+		timestamp := time.Now().UnixMilli()
+		sign := calcDingtalkSign(timestamp, cfg.Secret)
+		webhook = fmt.Sprintf("%s&timestamp=%d&sign=%s", webhook, timestamp, sign)
+	}
 	msg := map[string]any{
 		"msg_type": "post",
 		"content": map[string]any{
@@ -448,11 +453,6 @@ func (t *PushReportTool) pushFeishuCustom(projectName, webhookURL, content strin
 				},
 			},
 		},
-	}
-	if webhookURL == "" && cfg.VerifySign && cfg.Secret != "" {
-		timestamp := time.Now().Unix()
-		msg["timestamp"] = fmt.Sprintf("%d", timestamp)
-		msg["sign"] = notify.SignFeishu(timestamp, cfg.Secret)
 	}
 	return sendWebhookPOST(webhook, msg)
 }
