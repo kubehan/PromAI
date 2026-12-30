@@ -1134,22 +1134,13 @@ func (n *Notifier) sendFeishu(ctx context.Context, cfg notify.FeishuConfig, msg 
 	}
 	if cfg.Secret != "" {
 		ts := time.Now().Unix()
-		sign, err := signFeishu(ts, cfg.Secret)
-		if err == nil {
-			body["timestamp"] = fmt.Sprintf("%d", ts)
-			body["sign"] = sign
+		target, err := notify.FeishuSignedWebhook(cfg.Webhook, ts, cfg.Secret)
+		if err != nil {
+			return fmt.Errorf("build feishu signed webhook: %w", err)
 		}
+		return n.postJSON(ctx, target, body)
 	}
 	return n.postJSON(ctx, cfg.Webhook, body)
-}
-
-func signFeishu(ts int64, secret string) (string, error) {
-	str := fmt.Sprintf("%d\n%s", ts, secret)
-	h := hmac.New(sha256.New, []byte(str))
-	if _, err := h.Write([]byte{}); err != nil {
-		return "", err
-	}
-	return base64.StdEncoding.EncodeToString(h.Sum(nil)), nil
 }
 
 func (n *Notifier) sendEmail(cfg notify.EmailConfig, msg renderedMessage) error {
