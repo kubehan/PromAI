@@ -266,13 +266,12 @@ func SendFeishuWithContext(ctx context.Context, config FeishuConfig, reportPath 
 	// 处理签名：如果启用了签名验证并且提供了 secret，则按飞书签名规则追加 timestamp/sign
 	webhook := config.Webhook
 	if config.VerifySign {
-		if config.Secret == "" {
-			log.Printf("启用签名校验，但未配置 secret，继续使用原始 webhook 发送")
-		} else {
-			timestamp := time.Now().UnixMilli()
-			sign := calculateDingtalkSign(timestamp, config.Secret)
-			// 飞书 webhook 在末尾追加 timestamp & sign（与钉钉类似）
-			webhook = fmt.Sprintf("%s&timestamp=%d&sign=%s", config.Webhook, timestamp, sign)
+		if strings.TrimSpace(config.Secret) == "" {
+			return fmt.Errorf("飞书已启用签名校验，但未配置 secret")
+		}
+		webhook, err = FeishuSignedWebhook(config.Webhook, time.Now().Unix(), config.Secret)
+		if err != nil {
+			return fmt.Errorf("构建飞书签名 webhook 失败: %w", err)
 		}
 	}
 
@@ -716,6 +715,26 @@ func calculateDingtalkSign(timestamp int64, secret string) string {
 	h := hmac.New(sha256.New, []byte(secret))
 	h.Write([]byte(stringToSign))
 	return url.QueryEscape(base64.StdEncoding.EncodeToString(h.Sum(nil)))
+}
+
+// FeishuSignedWebhook adds the timestamp and signature required by Feishu custom bots.
+func FeishuSignedWebhook(webhook string, timestamp int64, secret string) (string, error) {
+	parsedURL, err := url.Parse(webhook)
+	if err != nil {
+		return "", err
+	}
+	query := parsedURL.Query()
+	query.Set("timestamp", fmt.Sprintf("%d", timestamp))
+	query.Set("sign", SignFeishu(timestamp, secret))
+	parsedURL.RawQuery = query.Encode()
+	return parsedURL.String(), nil
+}
+
+// SignFeishu generates the Base64 HMAC-SHA256 signature required by Feishu custom bots.
+func SignFeishu(timestamp int64, secret string) string {
+	stringToSign := fmt.Sprintf("%d\n%s", timestamp, secret)
+	h := hmac.New(sha256.New, []byte(stringToSign))
+	return base64.StdEncoding.EncodeToString(h.Sum(nil))
 }
 
 // SendWeChatWork 发送企业微信通知（兼容版本）

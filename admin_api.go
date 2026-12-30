@@ -2601,35 +2601,58 @@ func (a *AdminAPI) handleTestNotification(w http.ResponseWriter, r *http.Request
 		NormalMetrics:  2,
 	}
 
+	var sendErr error
 	switch nc.ChannelType {
 	case "dingtalk":
 		var cfg notify.DingtalkConfig
-		json.Unmarshal([]byte(nc.ConfigJSON), &cfg)
+		if err := json.Unmarshal([]byte(nc.ConfigJSON), &cfg); err != nil {
+			writeError(w, 400, fmt.Sprintf("解析钉钉通知配置失败: %v", err))
+			return
+		}
 		cfg.Enabled = true
-		notify.SendDingtalk(cfg, "", "PromAI", "测试数据源", testSummary)
+		sendErr = notify.SendDingtalk(cfg, "", "PromAI", "测试数据源", testSummary)
 	case "email":
 		var cfg notify.EmailConfig
-		json.Unmarshal([]byte(nc.ConfigJSON), &cfg)
+		if err := json.Unmarshal([]byte(nc.ConfigJSON), &cfg); err != nil {
+			writeError(w, 400, fmt.Sprintf("解析邮件通知配置失败: %v", err))
+			return
+		}
 		cfg.Enabled = true
-		notify.SendEmail(cfg, "", "PromAI", "测试数据源", testSummary)
+		sendErr = notify.SendEmail(cfg, "", "PromAI", "测试数据源", testSummary)
 	case "wechat_work":
 		var cfg notify.WeChatWorkConfig
-		json.Unmarshal([]byte(nc.ConfigJSON), &cfg)
+		if err := json.Unmarshal([]byte(nc.ConfigJSON), &cfg); err != nil {
+			writeError(w, 400, fmt.Sprintf("解析企业微信通知配置失败: %v", err))
+			return
+		}
 		cfg.Enabled = true
-		notify.SendWeChatWork(cfg, "", "PromAI", "测试数据源", testSummary)
+		sendErr = notify.SendWeChatWork(cfg, "", "PromAI", "测试数据源", testSummary)
 	case "wechat_app":
 		var cfg notify.WeChatAppConfig
-		json.Unmarshal([]byte(nc.ConfigJSON), &cfg)
+		if err := json.Unmarshal([]byte(nc.ConfigJSON), &cfg); err != nil {
+			writeError(w, 400, fmt.Sprintf("解析企业微信应用配置失败: %v", err))
+			return
+		}
 		cfg.Enabled = true
-		notify.SendWeChatApp(cfg, "", "PromAI", "测试数据源", testSummary)
+		sendErr = notify.SendWeChatApp(cfg, "", "PromAI", "测试数据源", testSummary)
 	case "feishu":
 		var cfg notify.FeishuConfig
-		json.Unmarshal([]byte(nc.ConfigJSON), &cfg)
+		if err := json.Unmarshal([]byte(nc.ConfigJSON), &cfg); err != nil {
+			writeError(w, 400, fmt.Sprintf("解析飞书通知配置失败: %v", err))
+			return
+		}
 		cfg.Enabled = true
-		notify.SendFeishu(cfg, "", "PromAI", "测试数据源", testSummary)
+		sendErr = notify.SendFeishu(cfg, "", "PromAI", "测试数据源", testSummary)
 	case "webhook":
 		// 万能 Webhook 无需额外测试，只做连通性检测
 		writeJSON(w, map[string]string{"message": "测试通知已发送（webhook 通道无内置测试消息）"})
+		return
+	default:
+		writeError(w, 400, fmt.Sprintf("不支持的通知渠道: %s", nc.ChannelType))
+		return
+	}
+	if sendErr != nil {
+		writeError(w, http.StatusBadGateway, fmt.Sprintf("测试通知发送失败: %v", sendErr))
 		return
 	}
 
