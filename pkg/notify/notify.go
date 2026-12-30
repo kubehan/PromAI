@@ -257,23 +257,22 @@ func SendFeishuWithContext(ctx context.Context, config FeishuConfig, reportPath 
 		},
 	}
 
-	jsonData, err := json.Marshal(messageContent)
-	if err != nil {
-		log.Printf("JSON编码失败: %v", err)
-		return fmt.Errorf("JSON编码失败: %v", err)
-	}
-
-	// 处理签名：如果启用了签名验证并且提供了 secret，则按飞书签名规则追加 timestamp/sign
+	// Feishu expects the timestamp and signature in the JSON body.
 	webhook := config.Webhook
 	if config.VerifySign {
 		if config.Secret == "" {
 			log.Printf("启用签名校验，但未配置 secret，继续使用原始 webhook 发送")
 		} else {
-			timestamp := time.Now().UnixMilli()
-			sign := calculateDingtalkSign(timestamp, config.Secret)
-			// 飞书 webhook 在末尾追加 timestamp & sign（与钉钉类似）
-			webhook = fmt.Sprintf("%s&timestamp=%d&sign=%s", config.Webhook, timestamp, sign)
+			timestamp := time.Now().Unix()
+			messageContent["timestamp"] = fmt.Sprintf("%d", timestamp)
+			messageContent["sign"] = SignFeishu(timestamp, config.Secret)
 		}
+	}
+
+	jsonData, err := json.Marshal(messageContent)
+	if err != nil {
+		log.Printf("JSON编码失败: %v", err)
+		return fmt.Errorf("JSON编码失败: %v", err)
 	}
 
 	// HTTP 客户端，支持超时配置
@@ -302,8 +301,8 @@ func SendFeishuWithContext(ctx context.Context, config FeishuConfig, reportPath 
 	respBody, _ := io.ReadAll(resp.Body)
 	log.Printf("飞书响应状态码: %d, 响应内容: %s", resp.StatusCode, string(respBody))
 
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("飞书发送失败，状态码: %d", resp.StatusCode)
+	if err := ValidateWebhookResponse(webhook, resp.StatusCode, respBody); err != nil {
+		return err
 	}
 
 	log.Printf("飞书通知发送成功")
@@ -716,6 +715,13 @@ func calculateDingtalkSign(timestamp int64, secret string) string {
 	h := hmac.New(sha256.New, []byte(secret))
 	h.Write([]byte(stringToSign))
 	return url.QueryEscape(base64.StdEncoding.EncodeToString(h.Sum(nil)))
+}
+
+// SignFeishu generates the signature required by Feishu custom bot webhooks.
+func SignFeishu(timestamp int64, secret string) string {
+	stringToSign := fmt.Sprintf("%d\n%s", timestamp, secret)
+	h := hmac.New(sha256.New, []byte(stringToSign))
+	return base64.StdEncoding.EncodeToString(h.Sum(nil))
 }
 
 // SendWeChatWork 发送企业微信通知（兼容版本）
